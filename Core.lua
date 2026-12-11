@@ -50,6 +50,7 @@ ns.DEFAULTS = {
     announceMilestones = true,  -- include milestones (streaks, biggest pot, ...) in that announcement
     announceChannel    = "EMOTE", -- where results go: EMOTE (people nearby), PARTY or GUILD
     allowSpectators    = true,  -- others with the add-on can watch your games
+    ffaGroupChat       = true,  -- Free For All also posts to raid/party chat when you're in a group
     tips          = true,      -- helpful tips in chat
     minimap       = true,      -- show the minimap button
     minimapAngle  = 215,       -- degrees around the minimap
@@ -521,12 +522,15 @@ local quiet = {}                       -- quiet emotes waiting for any key (see 
 ns.EMOTE_WAIT = 30                     -- unposted announcements are dropped after this
 
 -- Set while handling a key press (slash commands, Enter in our windows).
+-- One key press allows one message: a second one in the same handler (the Free
+-- For All's emote and its raid post, say) waits in the Enter box instead.
 ns.keyPress = false
+local keyPressUsed = false
 function ns.WithKeyPress(fn, ...)
-    local was = ns.keyPress
-    ns.keyPress = true
+    local was, wasUsed = ns.keyPress, keyPressUsed
+    ns.keyPress, keyPressUsed = true, false
     local ok, err = pcall(fn, ...)
-    ns.keyPress = was
+    ns.keyPress, keyPressUsed = was, wasUsed
     if not ok then error(err, 0) end
 end
 
@@ -621,7 +625,9 @@ local function Emote(text, chatType, quietly)
         end
         return false, "lockdown"
     end
-    if ns.keyPress or (chatType == "EMOTE" and IsInInstance and IsInInstance()) then
+    local inInstance = chatType == "EMOTE" and IsInInstance and IsInInstance()
+    if inInstance or (ns.keyPress and not keyPressUsed) then
+        if not inInstance then keyPressUsed = true end
         local ok = SendNow(text, chatType)
         return ok, (not ok) and "blocked" or nil
     end

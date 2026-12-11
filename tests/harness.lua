@@ -1288,7 +1288,7 @@ local ok, err = xpcall(function()
     FF.input:Fire("OnEnterPressed"); Tick(0.1)
     local S2 = A.ns.state
     check(S2.ffa and S2.ffa.phase == "join" and S2.ffa.max == 150 and #S2.ffa.players == 1, "Enter starts it; the host is in")
-    check(A.emotes[n0 + 1] == "EMOTE: starts a Free For All deathroll, 1-150! Lowest roll pays the highest the difference in gold. Type 1 in chat to join.",
+    check(A.emotes[n0 + 1] == "EMOTE: starts a Free For All deathroll, 1-150! Type 1 to join. Lowest roll pays the highest the difference.",
         "start emote (sent at once from Enter): " .. tostring(A.emotes[n0 + 1]))
     check(not FF.right:IsEnabled() and FF.right.text:GetText() == "Waiting for players", "can't start rolling alone")
     Say("1", "Zed Stranger"); Say("1", "Amy Latecomer"); Say("1", "Zed Stranger"); Say("hello", "Bob Talker")
@@ -1379,6 +1379,64 @@ local ok, err = xpcall(function()
     A.env.SlashCmdList.GUPSDEATHROLLER("ffa 50"); Tick(0.1)
     A.env.SlashCmdList.GUPSDEATHROLLER("cancel"); Tick(0.1)
     check(S2.ffa == nil and A.emotes[#A.emotes] == "EMOTE: calls off the Free For All.", "/dr cancel calls it off")
+
+    print("== Free For All in raid chat")
+    local function Sent(prefix)
+        local out = {}
+        for _, e in ipairs(A.emotes) do if e:sub(1, #prefix) == prefix then out[#out + 1] = e end end
+        return out
+    end
+    A.inGroup, A.inRaid = true, true
+    A.autoKeys = false
+    local raid0 = #Sent("RAID: ")
+    A.env.SlashCmdList.GUPSDEATHROLLER("ffa 150"); Tick(0.1)          -- typed: one message goes straight out
+    local barR = A.env.GupsDeathrollerEmotePrompt
+    check(A.emotes[#A.emotes]:sub(1, 7) == "EMOTE: " and #Sent("RAID: ") == raid0,
+        "typed start: the emote goes out at once, the raid post waits (one message per key press)")
+    check(barR:IsShown() and barR.caption:GetText() == "Announce to your raid?", "the Enter box offers the raid post")
+    barR:Fire("OnKeyDown", "ENTER")
+    local rp = Sent("RAID: ")
+    local startLine = rp[#rp] or ""
+    check(#rp == raid0 + 1 and startLine:find("The table is open: 1-150, lowest roll pays the highest the difference. Type 1 to join (-1 to leave), then /roll 150 when I call it. 60 seconds to get in!", 1, true) ~= nil,
+        "raid post with flavor and instructions: " .. startLine)
+    local opener = startLine:match("^RAID: (.-) The table is open")
+    local okOpener = false
+    for _, o in ipairs({ "Free For All deathroll!", "Gold on the table!", "Fortune favors the bold!", "Who's feeling lucky?" }) do
+        if o == opener then okOpener = true end
+    end
+    check(okOpener, "it opens with one of the flavor lines: " .. tostring(opener))
+    A.fire("CHAT_MSG_RAID", "1", "Raid Friend-CAMWOWUS1REALM3PvE"); Tick(0.1)
+    check(#A.ns.state.ffa.players == 2, "raid members join by typing 1 in raid chat")
+    A.env.GupsDeathrollerFFAFrame.right:Fire("OnClick"); Tick(0.1)    -- click: both wait for Enter
+    check(barR:IsShown() and barR.count:GetText() == "1 of 2", "call for rolls: emote and raid post, one Enter each")
+    barR:Fire("OnKeyDown", "ENTER"); barR:Fire("OnKeyDown", "ENTER")
+    rp = Sent("RAID: ")
+    check(rp[#rp] == "RAID: Rolling time! Doctor and Raid: /roll 150 now. Lowest pays the highest the difference.",
+        "raid hears the call for rolls: " .. tostring(rp[#rp]))
+    MyRoll(130); Line("Raid Friend", 30, 150); Tick(0.1)
+    barR:Fire("OnKeyDown", "ENTER"); barR:Fire("OnKeyDown", "ENTER")
+    rp = Sent("RAID: ")
+    check(rp[#rp] == "RAID: Free For All result: Doctor Gup rolled 130 (highest), Raid Friend rolled 30 (lowest). Raid owes Doctor 100g!",
+        "raid hears the result: " .. tostring(rp[#rp]))
+    -- party when not in a raid; nothing when the option is off
+    A.inRaid = nil
+    A.env.GupsDeathrollerFFAFrame.left:Fire("OnClick"); Tick(0.1)      -- Play again (a click)
+    barR:Fire("OnKeyDown", "ENTER"); barR:Fire("OnKeyDown", "ENTER")
+    local pp = Sent("PARTY: ")
+    check(pp[#pp] and pp[#pp]:find("The table is open: 1-150", 1, true) ~= nil, "in a party: it goes to party chat")
+    A.env.SlashCmdList.GUPSDEATHROLLER("cancel"); Tick(0.1)
+    A.ns.quietWatcher:Fire("OnKeyDown", "W"); A.ns.quietWatcher:Fire("OnKeyDown", "W")
+    pp = Sent("PARTY: ")
+    check(pp[#pp] == "PARTY: Free For All called off.", "and the call-off too")
+    A.ns.SetSetting("ffaGroupChat", false)
+    local partyN = #Sent("PARTY: ")
+    A.env.SlashCmdList.GUPSDEATHROLLER("ffa 150"); Tick(0.1)
+    check(#Sent("PARTY: ") == partyN and not barR:IsShown(), "option off: no group post")
+    A.env.SlashCmdList.GUPSDEATHROLLER("cancel"); Tick(0.1)
+    A.ns.quietWatcher:Fire("OnKeyDown", "W")
+    A.ns.SetSetting("ffaGroupChat", true)
+    A.inGroup, A.autoKeys = nil, nil
+    A.env.GupsDeathrollerFFAFrame:Hide(); Tick(0.1)
 
     print("== Free For All: players with the add-on get it on their side too")
     local function Logged2(c, text)

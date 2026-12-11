@@ -1,3 +1,10 @@
+## 1.6.0
+
+- **Free For All in raid and party chat.** When you're in a group, a Free For All is also announced in raid (or party) chat. It opens with a bit of flavor ("Gold on the table!"), then gives the range, the rule (lowest pays the highest the difference), how to join ("Type 1 to join, -1 to leave") and how long players have. Raid chat also gets the call for rolls, tie re-rolls and the result. Group members see your rolls from anywhere and can type 1 in raid chat to join, so the whole raid can play, not just people standing nearby. Turn it off under Options > Announcements > "Free For All in raid/party chat".
+- **Clearer Free For All emote:** "starts a Free For All deathroll, 1-150! Type 1 to join. Lowest roll pays the highest the difference."
+- Forever allows one message per key press, so when there are two (the emote and the raid post), the Enter box shows "1 of 2" and each Enter posts one.
+- "Let others watch your games" moved to the Interface column in Options.
+
 ## 1.5.1
 
 - **Clearer "Press Enter to post" box.** The window behind it now dims, so the box stands out. The box itself is bigger, with a brighter brass edge and a soft shadow, and the question ("Announce to people nearby?") sits in a header. The message is shown in its real chat colour (emote orange, party blue, guild green), so you can see exactly what will appear. ENTER is a bold gold key with a glow, and the countdown line is thicker. It sits over whichever window it belongs to, including the Free For All window.

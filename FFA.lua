@@ -31,6 +31,23 @@ local function UI(name, ...)
 end
 
 local function Print(...) return ns.Print(...) end
+
+-- Raid or party chat, if you're in a group and the option is on. Group members see
+-- each other's rolls from anywhere, and can type 1 in group chat to join.
+local function GroupChat()
+    if not ns.Setting("ffaGroupChat") then return nil end
+    if IsInRaid and IsInRaid() then return "RAID" end
+    if IsInGroup and IsInGroup() then return "PARTY" end
+end
+
+-- A bit of variety at the start of the group announcement.
+local OPENERS = { "Free For All deathroll!", "Gold on the table!", "Fortune favors the bold!", "Who's feeling lucky?" }
+
+-- Say it to group chat too (after the emote; each goes on its own key press).
+local function ToGroup(text, quietly)
+    local chat = GroupChat()
+    if chat then ns.Emote(text, chat, quietly) end
+end
 local function Short(n) return ns.Short(n) end
 local function FirstName(n) return ns.FirstName(n) end
 local function Num(n) return ns.Num(n) end
@@ -92,8 +109,10 @@ function ns.FFA_Start(max)
         Print("You're in a deathroll. Finish it or /dr forfeit first.")
         return
     end
-    local ok, why = ns.Emote(("starts a Free For All deathroll, 1-%s! Lowest roll pays the highest the difference in gold. Type 1 in chat to join."):format(Num(max)))
+    local ok, why = ns.Emote(("starts a Free For All deathroll, 1-%s! Type 1 to join. Lowest roll pays the highest the difference."):format(Num(max)))
     if not ok and why == "combat" then Print("Couldn't start it: you're in combat."); return end
+    ToGroup(("%s The table is open: 1-%s, lowest roll pays the highest the difference. Type 1 to join (-1 to leave), then /roll %d when I call it. %d seconds to get in!"):format(
+        OPENERS[math.random(#OPENERS)], Num(max), max, ns.FFA_JOIN_TIME))
 
     local f = { id = ns.NewId and ns.NewId() or tostring(time()), max = max, phase = "join", players = {} }
     f.players[1] = { name = S.me, host = true }
@@ -149,6 +168,7 @@ function ns.FFA_StartRolling(auto)
         if auto then
             NotifyAll(f, "FFAX", f.id)
             ns.Emote("calls off the Free For All: nobody joined.", nil, true)
+            ToGroup("Free For All called off: nobody joined.", true)
             S.ffa = nil
             UI("FFAUpdate")
         end
@@ -157,6 +177,8 @@ function ns.FFA_StartRolling(auto)
     f.phase = "roll"
     NotifyAll(f, "FFAC", f.id)
     ns.Emote(("calls for rolls! %s: /roll %d now."):format(NameList(f.players), f.max))
+    ToGroup(#f.players > 6 and ("Rolling time! Everyone who joined: /roll %d now. Lowest pays the highest the difference."):format(f.max)
+        or ("Rolling time! %s: /roll %d now. Lowest pays the highest the difference."):format(NameList(f.players), f.max))
     Print(("Rolling! Everyone in types /roll %d. You too."):format(f.max))
     StartTimer(f, ns.FFA_ROLL_TIME, function() Finish(true) end)
     UI("FFAUpdate")
@@ -220,6 +242,7 @@ Finish = function(timedOut)
         if #rolled < 2 then
             Print("Not enough players rolled, so there's no result.")
             ns.Emote("calls off the Free For All: not enough rolls.", nil, true)
+            ToGroup("Free For All called off: not enough rolls.", true)
             NotifyAll(f, "FFAX", f.id)
             f.phase, f.result = "done", { none = true }
             UI("FFAUpdate")
@@ -233,6 +256,7 @@ Finish = function(timedOut)
             NotifyAll(f, "FFAR", f.id, f.max, #f.players, "", "", hi, lo, 0)
             Print(("Everyone rolled %d. Nobody owes anything."):format(hi))
             ns.Emote(("Free For All: everyone rolled %d, so nobody owes anything!"):format(hi))
+            ToGroup(("Free For All result: everyone rolled %d, so nobody owes anything!"):format(hi))
             UI("FFAUpdate")
             return
         end
@@ -276,6 +300,7 @@ StartTieBreak = function(top, bottom)
     f.phase = "tie"
     local what = top and bottom and "highest and lowest" or (top and "highest" or "lowest")
     ns.Emote(("Tie for %s! %s: /roll %d again."):format(what, NameList(all), f.max))
+    ToGroup(("Tie for %s! %s: /roll %d again to settle it."):format(what, NameList(all), f.max))
     Print(("Tie for %s. %s roll again: /roll %d."):format(what, NameList(all), f.max))
     StartTimer(f, ns.FFA_ROLL_TIME, function() Finish(true) end)
     UI("FFAUpdate")
@@ -324,6 +349,8 @@ function ns.FFA_Resolve()
     local info = { max = f.max, players = #f.players, highRoll = f.highRoll, lowRoll = f.lowRoll }
     ns.Emote(("Free For All result: %s rolled %d (highest), %s rolled %d (lowest). %s owes %s %sg!"):format(
         Short(w.name), f.highRoll, Short(p.name), f.lowRoll, FirstName(p.name), FirstName(w.name), Num(amount)))
+    ToGroup(("Free For All result: %s rolled %d (highest), %s rolled %d (lowest). %s owes %s %sg!"):format(
+        Short(w.name), f.highRoll, Short(p.name), f.lowRoll, FirstName(p.name), FirstName(w.name), Num(amount)))
     if ns.SameName(w.name, S.me) then
         Record(info, true, p.name, amount)
         Print(("You win! %s owes you %sg."):format(Short(p.name), Num(amount)))
@@ -344,6 +371,7 @@ function ns.FFA_Cancel()
     if f.phase ~= "done" then
         NotifyAll(f, "FFAX", f.id)
         ns.Emote("calls off the Free For All.", nil, true)
+        ToGroup("Free For All called off.", true)
         Print("Free For All cancelled.")
     end
     S.ffa = nil
