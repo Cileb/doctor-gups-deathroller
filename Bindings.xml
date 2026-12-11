@@ -1,0 +1,7 @@
+<Bindings>
+	<!-- Options > Keybindings > AddOns > Doctor Gup's Deathroller. A key binding counts
+	     as a key press, which WoW Forever needs before an add-on can post to chat. -->
+	<Binding name="DOCTORGUPSDEATHROLLER_POSTNEXT" header="DOCTORGUPSDEATHROLLER" category="ADDONS">
+		DoctorGupsDeathroller_PostNext()
+	</Binding>
+</Bindings>

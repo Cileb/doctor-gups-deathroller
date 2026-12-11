@@ -32,20 +32,34 @@ end
 
 local function Print(...) return ns.Print(...) end
 
+-- Can you post raid warnings? (raid leader or assistant)
+local function CanRaidWarn()
+    if not (IsInRaid and IsInRaid()) then return false end
+    return (UnitIsGroupLeader and UnitIsGroupLeader("player")) or (UnitIsGroupAssistant and UnitIsGroupAssistant("player")) or false
+end
+
 -- Raid or party chat, if you're in a group and the option is on. Group members see
 -- each other's rolls from anywhere, and can type 1 in group chat to join.
-local function GroupChat()
+-- loud = a big moment (start, call for rolls, ties, result): a raid warning when you
+-- can post one, which also lands big in the middle of everyone's screen.
+local function GroupChat(loud)
     if not ns.Setting("ffaGroupChat") then return nil end
-    if IsInRaid and IsInRaid() then return "RAID" end
+    if IsInRaid and IsInRaid() then return (loud and CanRaidWarn()) and "RAID_WARNING" or "RAID" end
     if IsInGroup and IsInGroup() then return "PARTY" end
+end
+
+-- In a group, the emote is only needed if someone joined from nearby chat (/say or
+-- /yell): they may not be in the group. Saves you key presses.
+local function EmoteToo(f)
+    return not GroupChat() or (f and f.nearby)
 end
 
 -- A bit of variety at the start of the group announcement.
 local OPENERS = { "Free For All deathroll!", "Gold on the table!", "Fortune favors the bold!", "Who's feeling lucky?" }
 
 -- Say it to group chat too (after the emote; each goes on its own key press).
-local function ToGroup(text, quietly)
-    local chat = GroupChat()
+local function ToGroup(text, quietly, loud)
+    local chat = GroupChat(loud)
     if chat then ns.Emote(text, chat, quietly) end
 end
 local function Short(n) return ns.Short(n) end
@@ -112,7 +126,7 @@ function ns.FFA_Start(max)
     local ok, why = ns.Emote(("starts a Free For All deathroll, 1-%s! Type 1 to join. Lowest roll pays the highest the difference."):format(Num(max)))
     if not ok and why == "combat" then Print("Couldn't start it: you're in combat."); return end
     ToGroup(("%s The table is open: 1-%s, lowest roll pays the highest the difference. Type 1 to join (-1 to leave), then /roll %d when I call it. %d seconds to get in!"):format(
-        OPENERS[math.random(#OPENERS)], Num(max), max, ns.FFA_JOIN_TIME))
+        OPENERS[math.random(#OPENERS)], Num(max), max, ns.FFA_JOIN_TIME), false, true)
 
     local f = { id = ns.NewId and ns.NewId() or tostring(time()), max = max, phase = "join", players = {} }
     f.players[1] = { name = S.me, host = true }
@@ -128,7 +142,8 @@ function ns.FFA_Start(max)
 end
 
 -- Chat from other players: "1" joins, "-1" leaves (join phase only).
-function ns.FFA_OnChat(msg, author)
+-- event: the chat it came from (say/yell = nearby, so they may not be in the group).
+function ns.FFA_OnChat(msg, author, event)
     local f = S.ffa
     if not f or f.phase ~= "join" then return end
     if not msg or not author or ns.IsSecret(msg) or ns.IsSecret(author) then return end
@@ -137,7 +152,9 @@ function ns.FFA_OnChat(msg, author)
     local text = strtrim(msg)
     if text == "1" then
         if Find(f, name) then return end
-        f.players[#f.players + 1] = { name = name }
+        local near = event == "CHAT_MSG_SAY" or event == "CHAT_MSG_YELL"
+        f.players[#f.players + 1] = { name = name, near = near or nil }
+        if near then f.nearby = true end
         Notify(name, "FFAJ", f.id, f.max)
         Print(("%s joined (%d players)."):format(Short(name), #f.players))
         ns.Sound("IG_MAINMENU_OPTION_CHECKBOX_ON")
@@ -167,7 +184,7 @@ function ns.FFA_StartRolling(auto)
         Print(auto and "Nobody joined your Free For All, so it's off." or "You need at least one other player first.")
         if auto then
             NotifyAll(f, "FFAX", f.id)
-            ns.Emote("calls off the Free For All: nobody joined.", nil, true)
+            if EmoteToo(f) then ns.Emote("calls off the Free For All: nobody joined.", nil, true) end
             ToGroup("Free For All called off: nobody joined.", true)
             S.ffa = nil
             UI("FFAUpdate")
@@ -176,9 +193,11 @@ function ns.FFA_StartRolling(auto)
     end
     f.phase = "roll"
     NotifyAll(f, "FFAC", f.id)
-    ns.Emote(("calls for rolls! %s: /roll %d now."):format(NameList(f.players), f.max))
-    ToGroup(#f.players > 6 and ("Rolling time! Everyone who joined: /roll %d now. Lowest pays the highest the difference."):format(f.max)
-        or ("Rolling time! %s: /roll %d now. Lowest pays the highest the difference."):format(NameList(f.players), f.max))
+    if EmoteToo(f) then ns.Emote(("calls for rolls! %s: /roll %d now."):format(NameList(f.players), f.max)) end
+    -- the list doubles as "yes, your 1 counted"
+    ToGroup(#f.players > 6 and ("Rolling time! %d in. Everyone who joined: /roll %d now. Lowest pays the highest the difference."):format(#f.players, f.max)
+        or ("Rolling time! %d in: %s. /roll %d now. Lowest pays the highest the difference."):format(#f.players, NameList(f.players), f.max),
+        false, true)
     Print(("Rolling! Everyone in types /roll %d. You too."):format(f.max))
     StartTimer(f, ns.FFA_ROLL_TIME, function() Finish(true) end)
     UI("FFAUpdate")
@@ -188,18 +207,23 @@ end
 function ns.FFA_OnRoll(who, roll, lo, hi)
     local f = S.ffa
     if not f or (f.phase ~= "roll" and f.phase ~= "tie") then return end
-    if lo ~= 1 or hi ~= f.max then return end
     local p = Find(f, who)
     if not p then return end
+    if lo ~= 1 or hi ~= f.max then
+        -- doesn't count, but remember it so the window and Nudge can say so
+        local needs = (f.phase == "roll" and not p.roll) or (f.phase == "tie" and p.tie and not p.reroll)
+        if needs then p.wrong = ("%d-%d"):format(lo, hi); UI("FFAUpdate") end
+        return
+    end
     if f.phase == "roll" then
         if p.roll then return end                              -- first roll counts
-        p.roll = roll
+        p.roll, p.wrong = roll, nil
         UI("FFAUpdate")
         for _, q in ipairs(f.players) do if not q.roll then return end end
         Finish(false)                                         -- everyone's in
     else
         if not p.tie or p.reroll then return end
-        p.reroll = roll
+        p.reroll, p.wrong = roll, nil
         UI("FFAUpdate")
         for _, q in ipairs(f.players) do if q.tie and not q.reroll then return end end
         Finish(false)
@@ -241,7 +265,7 @@ Finish = function(timedOut)
         for _, p in ipairs(f.players) do if p.roll then rolled[#rolled + 1] = p end end
         if #rolled < 2 then
             Print("Not enough players rolled, so there's no result.")
-            ns.Emote("calls off the Free For All: not enough rolls.", nil, true)
+            if EmoteToo(f) then ns.Emote("calls off the Free For All: not enough rolls.", nil, true) end
             ToGroup("Free For All called off: not enough rolls.", true)
             NotifyAll(f, "FFAX", f.id)
             f.phase, f.result = "done", { none = true }
@@ -255,8 +279,8 @@ Finish = function(timedOut)
             f.phase, f.result = "done", { none = true, allTied = true }
             NotifyAll(f, "FFAR", f.id, f.max, #f.players, "", "", hi, lo, 0)
             Print(("Everyone rolled %d. Nobody owes anything."):format(hi))
-            ns.Emote(("Free For All: everyone rolled %d, so nobody owes anything!"):format(hi))
-            ToGroup(("Free For All result: everyone rolled %d, so nobody owes anything!"):format(hi))
+            if EmoteToo(f) then ns.Emote(("calls the Free For All: everyone rolled %d, so nobody owes anything!"):format(hi)) end
+            ToGroup(("Results: everyone rolled %d. Nobody owes anything!"):format(hi), false, true)
             UI("FFAUpdate")
             return
         end
@@ -298,9 +322,10 @@ StartTieBreak = function(top, bottom)
     for _, p in ipairs(top or {}) do p.tie = "high"; all[#all + 1] = p end
     for _, p in ipairs(bottom or {}) do p.tie = "low"; all[#all + 1] = p end
     f.phase = "tie"
+    f.reRolled = true
     local what = top and bottom and "highest and lowest" or (top and "highest" or "lowest")
-    ns.Emote(("Tie for %s! %s: /roll %d again."):format(what, NameList(all), f.max))
-    ToGroup(("Tie for %s! %s: /roll %d again to settle it."):format(what, NameList(all), f.max))
+    if EmoteToo(f) then ns.Emote(("Tie for %s! %s: /roll %d again."):format(what, NameList(all), f.max)) end
+    ToGroup(("Tie for %s! %s: /roll %d again to settle it."):format(what, NameList(all), f.max), false, true)
     Print(("Tie for %s. %s roll again: /roll %d."):format(what, NameList(all), f.max))
     StartTimer(f, ns.FFA_ROLL_TIME, function() Finish(true) end)
     UI("FFAUpdate")
@@ -309,6 +334,55 @@ end
 ---------------------------------------------------------------------------
 -- Result
 ---------------------------------------------------------------------------
+
+-- "Zed 120, Doctor 90, Pip 64, Amy 10" (first names, highest first). With lots
+-- of players: the top three, "+N more", and the lowest, so it fits in one line.
+function ns.FFA_Ranking(f)
+    local rolled = {}
+    for _, p in ipairs(f.players) do if p.roll then rolled[#rolled + 1] = p end end
+    table.sort(rolled, function(a, b) return a.roll > b.roll end)
+    local parts = {}
+    local function Add(p) parts[#parts + 1] = ("%s %d"):format(FirstName(p.name), p.roll) end
+    if #rolled <= 6 then
+        for _, p in ipairs(rolled) do Add(p) end
+    else
+        for i = 1, 3 do Add(rolled[i]) end
+        parts[#parts + 1] = ("+%d more"):format(#rolled - 4)
+        Add(rolled[#rolled])
+    end
+    return table.concat(parts, ", ")
+end
+
+-- Who still has to roll (not counting you).
+function ns.FFA_Missing(f)
+    f = f or S.ffa
+    local out = {}
+    if not f then return out end
+    for _, p in ipairs(f.players) do
+        local needs = (f.phase == "roll" and not p.roll) or (f.phase == "tie" and p.tie and not p.reroll)
+        if needs and not p.host then out[#out + 1] = p end
+    end
+    return out
+end
+
+-- Host's Nudge: remind whoever hasn't rolled (and anyone who rolled the wrong range).
+function ns.FFA_Nudge()
+    local f = S.ffa
+    if not f or (f.phase ~= "roll" and f.phase ~= "tie") then return end
+    local missing = ns.FFA_Missing(f)
+    if #missing == 0 then Print("Everyone else has rolled."); return end
+    local wrong
+    for _, p in ipairs(missing) do if p.wrong then wrong = p; break end end
+    local note = wrong and (" (%s rolled %s, that one doesn't count.)"):format(FirstName(wrong.name), wrong.wrong) or ""
+    local who = NameList(missing)
+    local near = false
+    for _, p in ipairs(missing) do if p.near then near = true end end
+    local chat = GroupChat(false)
+    if chat then ns.Emote(("Still waiting on %s: /roll %d!%s"):format(who, f.max, note), chat) end
+    if not chat or near then
+        ns.Emote(("is still waiting on %s: /roll %d!%s"):format(who, f.max, note))
+    end
+end
 
 -- info: { max, players (count), highRoll, lowRoll }
 local function Record(info, won, other, amount)
@@ -347,10 +421,15 @@ function ns.FFA_Resolve()
 
     NotifyAll(f, "FFAR", f.id, f.max, #f.players, w.name, p.name, f.highRoll, f.lowRoll, amount)
     local info = { max = f.max, players = #f.players, highRoll = f.highRoll, lowRoll = f.lowRoll }
-    ns.Emote(("Free For All result: %s rolled %d (highest), %s rolled %d (lowest). %s owes %s %sg!"):format(
-        Short(w.name), f.highRoll, Short(p.name), f.lowRoll, FirstName(p.name), FirstName(w.name), Num(amount)))
-    ToGroup(("Free For All result: %s rolled %d (highest), %s rolled %d (lowest). %s owes %s %sg!"):format(
-        Short(w.name), f.highRoll, Short(p.name), f.lowRoll, FirstName(p.name), FirstName(w.name), Num(amount)))
+    -- everyone sees where they placed, and what happens next
+    local ranking = ns.FFA_Ranking(f)
+    local decided = f.reRolled and " (re-roll decided it)" or ""
+    if EmoteToo(f) then
+        ns.Emote(("calls the Free For All: %s. %s pays %s %sg%s!"):format(
+            ranking, FirstName(p.name), FirstName(w.name), Num(amount), decided))
+    end
+    ToGroup(("Results: %s. %s pays %s %sg%s. Trade it over!"):format(
+        ranking, FirstName(p.name), FirstName(w.name), Num(amount), decided), false, true)
     if ns.SameName(w.name, S.me) then
         Record(info, true, p.name, amount)
         Print(("You win! %s owes you %sg."):format(Short(p.name), Num(amount)))
@@ -370,7 +449,7 @@ function ns.FFA_Cancel()
     if not f then return end
     if f.phase ~= "done" then
         NotifyAll(f, "FFAX", f.id)
-        ns.Emote("calls off the Free For All.", nil, true)
+        if EmoteToo(f) then ns.Emote("calls off the Free For All.", nil, true) end
         ToGroup("Free For All called off.", true)
         Print("Free For All cancelled.")
     end

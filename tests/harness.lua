@@ -1317,7 +1317,7 @@ local ok, err = xpcall(function()
     MyRoll(90)
     check(S2.ffa.phase == "done" and S2.ffa.result.winner == "Zed Stranger" and S2.ffa.result.payer == "Amy Latecomer"
         and S2.ffa.result.amount == 110, "everyone rolled: highest 120, lowest 10, 110g")
-    check(A.emotes[#A.emotes] == "EMOTE: Free For All result: Zed Stranger rolled 120 (highest), Amy Latecomer rolled 10 (lowest). Amy owes Zed 110g!",
+    check(A.emotes[#A.emotes] == "EMOTE: calls the Free For All: Zed 120, Doctor 90, Amy 10. Amy pays Zed 110g!",
         "result emote: " .. tostring(A.emotes[#A.emotes]))
     check(FF.big:GetText() == "110g" and FF.status:GetText():find("owes", 1, true) ~= nil, "window shows who owes what")
     local DBf = A.ns.GetDB()
@@ -1407,21 +1407,60 @@ local ok, err = xpcall(function()
     check(okOpener, "it opens with one of the flavor lines: " .. tostring(opener))
     A.fire("CHAT_MSG_RAID", "1", "Raid Friend-CAMWOWUS1REALM3PvE"); Tick(0.1)
     check(#A.ns.state.ffa.players == 2, "raid members join by typing 1 in raid chat")
-    A.env.GupsDeathrollerFFAFrame.right:Fire("OnClick"); Tick(0.1)    -- click: both wait for Enter
-    check(barR:IsShown() and barR.count:GetText() == "1 of 2", "call for rolls: emote and raid post, one Enter each")
-    barR:Fire("OnKeyDown", "ENTER"); barR:Fire("OnKeyDown", "ENTER")
+    local em0 = #Sent("EMOTE: ")
+    A.env.GupsDeathrollerFFAFrame.right:Fire("OnClick"); Tick(0.1)    -- click: waits for Enter
+    check(barR:IsShown() and barR.count:GetText() == "", "everyone joined from raid chat: just the raid post, no emote (one Enter)")
+    barR:Fire("OnKeyDown", "ENTER")
     rp = Sent("RAID: ")
-    check(rp[#rp] == "RAID: Rolling time! Doctor and Raid: /roll 150 now. Lowest pays the highest the difference.",
-        "raid hears the call for rolls: " .. tostring(rp[#rp]))
+    check(rp[#rp] == "RAID: Rolling time! 2 in: Doctor and Raid. /roll 150 now. Lowest pays the highest the difference.",
+        "raid hears the call for rolls, with who's in: " .. tostring(rp[#rp]))
+    -- a wrong-range roll shows in the window and in the Nudge
+    Line("Raid Friend", 40, 100); Tick(0.1)
+    local FFr = A.env.GupsDeathrollerFFAFrame
+    check(FFr.nudge:IsShown() and FFr.nudge.text:GetText() == "Nudge (1)" and FFr.nudge:IsEnabled(), "Nudge shows who's left: 1")
+    FFr.nudge:Fire("OnClick"); Tick(0.1); barR:Fire("OnKeyDown", "ENTER")
+    rp = Sent("RAID: ")
+    check(rp[#rp] == "RAID: Still waiting on Raid: /roll 150! (Raid rolled 1-100, that one doesn't count.)",
+        "Nudge names them and the wrong range: " .. tostring(rp[#rp]))
     MyRoll(130); Line("Raid Friend", 30, 150); Tick(0.1)
-    barR:Fire("OnKeyDown", "ENTER"); barR:Fire("OnKeyDown", "ENTER")
+    barR:Fire("OnKeyDown", "ENTER")
     rp = Sent("RAID: ")
-    check(rp[#rp] == "RAID: Free For All result: Doctor Gup rolled 130 (highest), Raid Friend rolled 30 (lowest). Raid owes Doctor 100g!",
-        "raid hears the result: " .. tostring(rp[#rp]))
+    check(rp[#rp] == "RAID: Results: Doctor 130, Raid 30. Raid pays Doctor 100g. Trade it over!",
+        "raid hears the full results: " .. tostring(rp[#rp]))
+    check(#Sent("EMOTE: ") == em0, "no emotes needed when everyone is in the raid")
+    -- raid leader: the big moments go out as raid warnings
+    A.env.UnitIsGroupLeader = function() return true end
+    FFr.left:Fire("OnClick"); Tick(0.1)                                -- Play again (click)
+    check(barR:IsShown() and barR.count:GetText() == "1 of 2", "leader: start = emote + raid warning")
+    barR:Fire("OnKeyDown", "ENTER")
+    check(barR.caption:GetText() == "Raid warning to your raid?"
+        and barR.preview:GetText():find("[Raid Warning] Doctor Gup:", 1, true) ~= nil, "the second one is shown as a raid warning")
+    barR:Fire("OnKeyDown", "ENTER")
+    local rw = Sent("RAID_WARNING: ")
+    check(rw[#rw] and rw[#rw]:find("The table is open: 1-150", 1, true) ~= nil, "raid warning for the start")
+    -- someone joins from /say: they may not be in the raid, so emotes come back
+    Say("1", "Near Stranger")
+    A.fire("CHAT_MSG_RAID", "1", "Raid Friend-CAMWOWUS1REALM3PvE"); Tick(0.1)
+    FFr.right:Fire("OnClick"); Tick(0.1)
+    check(barR.count:GetText() == "1 of 2", "a nearby joiner: call for rolls goes out as emote and raid warning")
+    -- the key binding posts the next one from anywhere
+    local before = #A.emotes
+    A.env.DoctorGupsDeathroller_PostNext(); A.env.DoctorGupsDeathroller_PostNext()
+    check(#A.emotes == before + 2 and A.emotes[#A.emotes]:sub(1, 14) == "RAID_WARNING: " and not barR:IsShown(),
+        "the Post next key binding sends them one by one")
+    check(A.env.BINDING_NAME_DOCTORGUPSDEATHROLLER_POSTNEXT == "Post next announcement", "key binding is named in Keybindings")
+    A.env.SlashCmdList.GUPSDEATHROLLER("cancel"); Tick(0.1)
+    A.ns.PostNextAnnouncement(); A.ns.PostNextAnnouncement()
+    A.env.UnitIsGroupLeader = nil
+    -- many players: the results line still fits
+    local big = { players = {} }
+    for i = 1, 9 do big.players[i] = { name = ("Player%d Test"):format(i), roll = 100 - i * 7 } end
+    check(A.ns.FFA_Ranking(big) == "Player1 93, Player2 86, Player3 79, +5 more, Player9 37", "9 players: top 3, +5 more, lowest")
+
     -- party when not in a raid; nothing when the option is off
     A.inRaid = nil
-    A.env.GupsDeathrollerFFAFrame.left:Fire("OnClick"); Tick(0.1)      -- Play again (a click)
-    barR:Fire("OnKeyDown", "ENTER"); barR:Fire("OnKeyDown", "ENTER")
+    A.env.SlashCmdList.GUPSDEATHROLLER("ffa 150"); Tick(0.1)          -- typed: emote now, party post waits
+    barR:Fire("OnKeyDown", "ENTER")
     local pp = Sent("PARTY: ")
     check(pp[#pp] and pp[#pp]:find("The table is open: 1-150", 1, true) ~= nil, "in a party: it goes to party chat")
     A.env.SlashCmdList.GUPSDEATHROLLER("cancel"); Tick(0.1)

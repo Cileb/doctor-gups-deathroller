@@ -101,7 +101,7 @@ local function BuildContent(parent, left, top)
         "Adds streaks, your biggest pot and other milestones to that announcement.")
 
     local ffaGroup = Check(parent, "ffaGroupChat", "Free For All in raid/party chat",
-        "When you're in a group, your Free For All is also announced in raid or party chat: the start, the call for rolls and the result.")
+        "When you're in a group, your Free For All is also announced in raid or party chat: the start, the call for rolls and the result. As raid leader or assistant, those go out as raid warnings.")
     local spectate = Check(parent, "allowSpectators", "Let others watch your games",
         "Players with the add-on can watch your games live, and your games show in your guild's and group's Live tab. Turn off to keep them private.")
 

@@ -938,6 +938,7 @@ local PROMPT_W, PROMPT_H = 360, 150
 -- How each channel looks in the chat frame, so the preview reads like the real line.
 local CHAT_COLOR = {
     EMOTE = { 1, 0.5, 0.25 }, PARTY = { 0.67, 0.67, 1 }, RAID = { 1, 0.5, 0 }, GUILD = { 0.25, 1, 0.25 },
+    RAID_WARNING = { 1, 0.28, 0.04 },
 }
 
 local function KeyCap(parent, label, primary)
@@ -1125,7 +1126,10 @@ local function UpdateEmotePrompt()
     local color = CHAT_COLOR[chatType] or CHAT_COLOR.EMOTE
     prompt.preview:SetTextColor(color[1], color[2], color[3])
     local where = { PARTY = "your party", RAID = "your raid", GUILD = "your guild" }
-    if where[chatType] then
+    if chatType == "RAID_WARNING" then
+        prompt.caption:SetText("Raid warning to your raid?")
+        prompt.preview:SetText(("[Raid Warning] %s: %s"):format(me, text))
+    elseif where[chatType] then
         local tag = chatType == "GUILD" and "Guild" or (chatType == "RAID" and "Raid" or "Party")
         prompt.caption:SetText(("Announce to %s?"):format(where[chatType]))
         prompt.preview:SetText(("[%s] %s: %s"):format(tag, me, text))
@@ -1134,6 +1138,9 @@ local function UpdateEmotePrompt()
         prompt.preview:SetText(me .. " " .. text)
     end
     prompt.count:SetText(count > 1 and ("1 of %d"):format(count) or "")
+    -- if they've bound "Post next announcement", say so: it works from anywhere
+    local key = GetBindingKey and GetBindingKey("DOCTORGUPSDEATHROLLER_POSTNEXT")
+    prompt.why:SetText(key and ("or press %s anytime"):format(W.Color("gold", key)) or "WoW needs a key press")
     prompt.expires = expires
     PlacePrompt()
     if not prompt:IsShown() then

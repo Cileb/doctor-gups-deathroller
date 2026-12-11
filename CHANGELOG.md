@@ -1,3 +1,14 @@
+## 1.7.0
+
+Free For All, built for players who don't have the add-on:
+
+- **Raid warnings.** As raid leader or assistant, the start, the call for rolls, ties and the result go out as raid warnings, in big text in the middle of everyone's screen.
+- **Full results everyone can read:** "Results: Zed 120, Doctor 90, Pip 64, Amy 10. Amy pays Zed 110g. Trade it over!" With lots of players it shows the top three, "+N more" and the lowest.
+- **The call for rolls says who's in** ("Rolling time! 5 in: Doctor, Zed, Amy, Pip and Kel. /roll 150 now."), so everyone knows their 1 counted.
+- **Nudge button.** While rolling, one click reminds whoever hasn't rolled: "Still waiting on Kel and Pip: /roll 150!". If someone rolled the wrong range, it says that one doesn't count. The window also flags wrong-range rolls.
+- **Fewer key presses.** In a group, the emote is skipped unless someone joined from /say or /yell, since they may not be in the group.
+- **New key binding: "Post next announcement"** (Options > Keybindings > AddOns > Doctor Gup's Deathroller). It posts the next waiting message from anywhere, even when the Enter box isn't focused. Once bound, the Enter box shows your key.
+
 ## 1.6.0
 
 - **Free For All in raid and party chat.** When you're in a group, a Free For All is also announced in raid (or party) chat. It opens with a bit of flavor ("Gold on the table!"), then gives the range, the rule (lowest pays the highest the difference), how to join ("Type 1 to join, -1 to leave") and how long players have. Raid chat also gets the call for rolls, tie re-rolls and the result. Group members see your rolls from anywhere and can type 1 in raid chat to join, so the whole raid can play, not just people standing nearby. Turn it off under Options > Announcements > "Free For All in raid/party chat".

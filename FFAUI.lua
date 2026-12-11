@@ -107,6 +107,24 @@ local function Create()
         if f.rightAction then f.rightAction() end
     end)
     f.right:SetPoint("BOTTOMRIGHT", -12, 12)
+    -- while rolling: remind whoever hasn't rolled
+    f.nudge = W.Button(f, "Nudge", 106, 26, "neutral", function() ns.FFA_Nudge() end)
+    f.nudge:SetPoint("LEFT", f.left, "RIGHT", 8, 0)
+    f.nudge:HookScript("OnEnter", function(self)
+        local missing = ns.FFA_Missing()
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Nudge")
+        if #missing == 0 then
+            GameTooltip:AddLine("Everyone else has rolled.", 0.7, 0.7, 0.7)
+        else
+            GameTooltip:AddLine("Posts a reminder to roll for:", 0.7, 0.7, 0.7)
+            for _, p in ipairs(missing) do
+                GameTooltip:AddLine(Short(p.name) .. (p.wrong and ("  (rolled " .. p.wrong .. ")") or ""), 1, 1, 1)
+            end
+        end
+        GameTooltip:Show()
+    end)
+    f.nudge:HookScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- "2 watching" in the header (names on mouseover)
     f.watching = CreateFrame("Button", nil, f.header)
@@ -151,6 +169,8 @@ local function Rows(g)
         elseif p.roll then
             roll = tostring(p.roll)
             if p.reroll then roll = roll .. W.Color("muted", " / " .. p.reroll) end
+        elseif p.wrong and g.phase ~= "done" then
+            roll = W.Color("warn", p.wrong)                    -- wrong range: doesn't count
         else
             roll = W.Color("muted", g.phase == "done" and "no roll" or "...")
         end
@@ -160,6 +180,8 @@ local function Rows(g)
             name, tag = W.Color("loss", Short(p.name)), W.Color("loss", "PAYS")
         elseif p.tie then
             tag = W.Color("warn", p.reroll and "TIE" or "ROLL")
+        elseif p.wrong and not p.roll and g.phase ~= "done" then
+            tag = W.Color("warn", "WRONG")
         end
         rows[#rows + 1] = { cells = { name, roll, tag or "" } }
     end
@@ -185,7 +207,7 @@ local function Update()
     local gameParts = { f.list }
 
     if not g then -- setup
-        f.left:Show(); f.right:SetWidth(148)
+        f.left:Show(); f.left:SetWidth(144); f.right:SetWidth(148); f.nudge:Hide()
         Show(setupParts, true); Show(gameParts, false)
         f.timer:Hide()
         f.rangeLabel:SetText("EVERYONE ROLLS 1 TO")
@@ -200,6 +222,7 @@ local function Update()
     end
 
     Show(setupParts, false); Show(gameParts, true)
+    local rolling = false
     f.rangeLabel:SetText(g.phase == "done" and "RESULT" or "EVERYONE ROLLS 1 TO")
     f.big:SetTextColor(unpack(C.gold))
     f.big:SetText(Num(g.max))
@@ -232,6 +255,10 @@ local function Update()
         f.timer:SetMinMaxValues(0, g.total or ns.FFA_ROLL_TIME)
         f.left:SetLabel("Cancel"); f.leftAction = ns.FFA_Cancel
         f.right:SetLabel("Close rolls"); f.right:Enable(); f.rightAction = ns.FFA_CloseRolls
+        local missing = #ns.FFA_Missing(g)
+        f.nudge:SetLabel(missing > 0 and ("Nudge (%d)"):format(missing) or "Nudge")
+        f.nudge:SetEnabled(missing > 0 and not g.spectate)
+        rolling = true
     else -- done
         local r = g.result or {}
         if r.winner then
@@ -251,6 +278,13 @@ local function Update()
         local max = g.max
         f.left:SetLabel("Play again"); f.leftAction = function() S.ffa = nil; ns.FFA_Start(max) end
         f.right:SetLabel("Close"); f.right:Enable(); f.rightAction = function() f:Hide() end
+    end
+    -- footer: Cancel | Nudge | Close rolls while rolling, two buttons otherwise
+    f.nudge:SetShown(rolling and not g.spectate)
+    if rolling and not g.spectate then
+        f.left:SetWidth(74); f.right:SetWidth(100)
+    else
+        f.left:SetWidth(144); f.right:SetWidth(148)
     end
     if g.spectate then
         -- read-only: just a way out

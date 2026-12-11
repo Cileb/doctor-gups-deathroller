@@ -613,6 +613,31 @@ end)
 -- Returns true if sent or waiting for Enter (second value "queued"), or false plus a
 -- reason: "combat", "lockdown", "blocked".
 -- chatType: EMOTE (default), PARTY, RAID or GUILD. Forever wants a key press for all of them.
+-- The "Post next announcement" key binding (Options > Keybindings > AddOns). A
+-- key binding counts as a key press, so it posts the next waiting message from
+-- anywhere, even when the Enter box isn't focused.
+function ns.PostNextAnnouncement()
+    PurgeStale()
+    local item = table.remove(queue, 1)
+    if item then
+        if not emoteBlocked then SendNow(item.text, item.chatType) end
+        UI("UpdateEmotePrompt")
+        return true
+    end
+    while quiet[1] and GetTime() - quiet[1].t >= ns.EMOTE_WAIT do table.remove(quiet, 1) end
+    item = table.remove(quiet, 1)
+    if item then
+        if not emoteBlocked then SendNow(item.text, item.chatType) end
+        if not quiet[1] then WatchQuiet(false) end
+        return true
+    end
+    return false
+end
+
+BINDING_HEADER_DOCTORGUPSDEATHROLLER = "Doctor Gup's Deathroller"
+BINDING_NAME_DOCTORGUPSDEATHROLLER_POSTNEXT = "Post next announcement"
+function DoctorGupsDeathroller_PostNext() ns.PostNextAnnouncement() end
+
 -- quietly: never show the Enter bar (see quiet emotes above).
 local function Emote(text, chatType, quietly)
     chatType = chatType or "EMOTE"
@@ -1383,7 +1408,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         if who then HandleRoll(who, roll, lo, hi, true, msg) end
 
     elseif JOIN_CHAT[event] then
-        if ns.FFA_OnChat then ns.FFA_OnChat(...) end     -- "1" to join a Free For All
+        local msg, author = ...
+        if ns.FFA_OnChat then ns.FFA_OnChat(msg, author, event) end     -- "1" to join a Free For All
 
     elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         ns.OnActionBlocked(...)
